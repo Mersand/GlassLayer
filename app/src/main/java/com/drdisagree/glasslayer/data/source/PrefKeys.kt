@@ -4,6 +4,8 @@ object PrefKeys {
     const val GROUP = "glass_layer"
 
     const val ENABLED = "enabled"
+    const val RIM_ONLY = "rim_only"
+    const val HEADS_UP_BLUR = "heads_up_blur"
     const val RESTART_TOKEN = "restart_token"
     const val PERFORMANCE_MODE = "performance_mode"
     const val BATTERY_SAVER_ACTION = "battery_saver_action"
@@ -133,6 +135,8 @@ object PrefKeys {
     const val INHERIT = -1f
     const val DEFAULT_ENABLED = false
     const val DEFAULT_MODULE = true
+    const val DEFAULT_RIM_ONLY = true
+    const val DEFAULT_HEADS_UP_BLUR = true
     const val DEFAULT_BLUR_RADIUS = 12f
     const val DEFAULT_STYLE = 100f
     const val DEFAULT_TILE_TINT = 30f

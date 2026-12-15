@@ -230,6 +230,10 @@
     <string name="page_unlock_ripple_title">Water ripple</string>
     <string name="option_charging_ripple">Charging ripple</string>
     <string name="option_charging_ripple_summary">Ripple when you plug in</string>
+    <string name="option_rim_only">Edge highlight only</string>
+    <string name="option_rim_only_summary">Skip glass refraction and blur; keep the rim light</string>
+    <string name="option_heads_up_blur">Background blur</string>
+    <string name="option_heads_up_blur_summary">Blur behind heads-up notifications</string>
     <string name="section_animation">Animation</string>
     <string name="level_ripple_duration">Duration</string>
     <string name="level_ripple_strength">Refraction</string>

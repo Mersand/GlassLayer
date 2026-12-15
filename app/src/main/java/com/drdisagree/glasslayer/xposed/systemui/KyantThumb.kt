@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.RecordingCanvas
 import android.graphics.RenderNode
 import androidx.core.graphics.ColorUtils
+import com.drdisagree.glasslayer.xposed.glass.GlassMode
 import com.drdisagree.glasslayer.xposed.glass.LiquidGlassRenderer
 import com.drdisagree.glasslayer.xposed.glass.LiquidGlassStyle
 import kotlin.math.abs
@@ -230,7 +231,7 @@ internal class KyantThumb {
             canvas.translate(left + centerX, top + centerY)
             canvas.scale(scaleX, scaleY)
             canvas.translate(-width / 2f, -height / 2f)
-            if (press > VISIBLE_PRESS) {
+            if (press > VISIBLE_PRESS && !GlassMode.rimOnly) {
                 lensPath.rewind()
                 lensPath.addRoundRect(0f, 0f, width, height, radius, radius, Path.Direction.CW)
                 radii.fill(radius)

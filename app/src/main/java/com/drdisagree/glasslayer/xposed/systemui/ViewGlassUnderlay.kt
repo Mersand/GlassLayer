@@ -24,6 +24,7 @@ import android.widget.CompoundButton
 import android.widget.ImageButton
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
 import com.drdisagree.glasslayer.xposed.glass.GlassJoin
+import com.drdisagree.glasslayer.xposed.glass.GlassMode
 import com.drdisagree.glasslayer.xposed.glass.PressHighlight
 import com.drdisagree.glasslayer.xposed.glass.ViewGlassDrawable
 import com.drdisagree.glasslayer.xposed.glass.ViewGlassParams
@@ -99,7 +100,7 @@ object ViewGlassUnderlay {
                 canvas.drawColor(color())
             }
         }
-        var count = -1
+var count = -1
         try {
             val isolate = drawUnder(view, canvas, target)
             if (target.joinActive && target.clipJoin) count = clipJoin(canvas, target, 0f)
@@ -114,9 +115,10 @@ object ViewGlassUnderlay {
                 if (count < 0) count = layer
             }
             val result = stock()
-            if (target.rimOnTop && target.tinted != null && target.stockAlpha > 0) {
+            val rimOnTop = target.rimOnTop || GlassMode.rimOnly
+            if (rimOnTop && target.tinted != null && target.stockAlpha > 0) {
                 val strength = if (GlassConfig.glassAvailable) target.appliedAlpha.coerceAtLeast(0) / target.stockAlpha.toFloat() else 1f
-                target.glass?.drawRim(canvas, strength, target.sheenOnTop, target.rimExtend?.invoke(view) ?: 0)
+                target.glass?.drawRim(canvas, strength, target.sheenOnTop && !GlassMode.rimOnly, target.rimExtend?.invoke(view) ?: 0)
             }
             return result
         } finally {
@@ -291,13 +293,13 @@ object ViewGlassUnderlay {
         val current = background.alpha
         if (current != target.appliedAlpha) target.stockAlpha = current
         val tint = target.tint()
-        val alpha = if (target.tintInGlass) 0 else (target.stockAlpha * tint).roundToInt().coerceIn(0, UnderlayTarget.OPAQUE)
+        val alpha = if (target.tintInGlass && !GlassMode.rimOnly) 0 else (target.stockAlpha * tint).roundToInt().coerceIn(0, UnderlayTarget.OPAQUE)
         if (current != alpha) background.alpha = alpha
         target.appliedAlpha = alpha
         if (target.stockAlpha <= 0 || !target.glassEnabled) return false
         val fade = target.glassFade?.invoke()?.coerceIn(0f, 1f) ?: 1f
         if (fade <= 0f) return false
-        target.dim = if (target.tintInGlass) tinted(background, tint) else Color.TRANSPARENT
+        target.dim = if (target.tintInGlass && !GlassMode.rimOnly) tinted(background, tint) else Color.TRANSPARENT
         target.glassDim = ColorBlend.over(target.dim, baseDim(view, target))
 
         val glass = target.glass?.takeIf { target.glassSource === background } ?: ViewGlassDrawable(view, background) {
@@ -320,6 +322,8 @@ object ViewGlassUnderlay {
         glass.setBounds(view.scrollX, view.scrollY, view.scrollX + view.width, view.scrollY + view.height)
         val glassAlpha = (target.stockAlpha * fade).roundToInt()
         if (glass.alpha != glassAlpha) glass.alpha = glassAlpha
+        // rimOnly：不画玻璃本体，rim 已在 stock() 之后由 drawRim 画到最上层
+        if (GlassMode.rimOnly) return target.isolate
         val count = if (target.joinActive && target.clipJoin) clipJoin(canvas, target, SEAM_OVERLAP) else -1
         try {
             glass.draw(canvas)

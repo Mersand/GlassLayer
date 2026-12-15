@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
@@ -158,11 +159,14 @@ object ComposeLiquidGlass : BackdropClient {
         style: LiquidGlassStyle,
         alpha: Float = 1f,
         key: Int = 0
-    ): Boolean = render(drawScope, key, blurRadius, tint, style, alpha) { width, height, _ ->
-        val outline = ComposeToolkit.outline(shape, drawScope) ?: return@render null
-        val path = ComposeToolkit.outlinePath(outline) ?: return@render null
-        val radius = ComposeToolkit.outlineCornerRadius(outline) ?: (minOf(width, height) / 2f)
-        GlassSegment(0f, 0f, width, height, path, FloatArray(4) { radius })
+    ): Boolean {
+        if (GlassMode.rimOnly) return drawRimOnly(drawScope, shape, style, alpha)
+        return render(drawScope, key, blurRadius, tint, style, alpha) { width, height, _ ->
+            val outline = ComposeToolkit.outline(shape, drawScope) ?: return@render null
+            val path = ComposeToolkit.outlinePath(outline) ?: return@render null
+            val radius = ComposeToolkit.outlineCornerRadius(outline) ?: (minOf(width, height) / 2f)
+            GlassSegment(0f, 0f, width, height, path, FloatArray(4) { radius })
+        }
     }
 
     fun drawRounded(
@@ -172,10 +176,16 @@ object ComposeLiquidGlass : BackdropClient {
         tint: Int,
         style: LiquidGlassStyle,
         alpha: Float = 1f
-    ): Boolean = render(drawScope, 0, blurRadius, tint, style, alpha) { width, height, path ->
-        val radius = (cornerRadius ?: (minOf(width, height) / 2f)).coerceAtMost(minOf(width, height) / 2f)
-        path.addRoundRect(0f, 0f, width, height, radius, radius, Path.Direction.CW)
-        GlassSegment(0f, 0f, width, height, path, FloatArray(4) { radius })
+    ): Boolean {
+        if (GlassMode.rimOnly) {
+            val radii = cornerRadius?.let { r -> FloatArray(8) { r } }
+            return drawSegmentRim(drawScope, 0f, 0f, -1f, -1f, radii, style, alpha)
+        }
+        return render(drawScope, 0, blurRadius, tint, style, alpha) { width, height, path ->
+            val radius = (cornerRadius ?: (minOf(width, height) / 2f)).coerceAtMost(minOf(width, height) / 2f)
+            path.addRoundRect(0f, 0f, width, height, radius, radius, Path.Direction.CW)
+            GlassSegment(0f, 0f, width, height, path, FloatArray(4) { radius })
+        }
     }
 
     fun drawSegment(
@@ -190,11 +200,14 @@ object ComposeLiquidGlass : BackdropClient {
         tint: Int,
         style: LiquidGlassStyle,
         alpha: Float = 1f
-    ): Boolean = render(drawScope, key, blurRadius, tint, style, alpha, fine = true) { _, _, path ->
-        if (width <= 0f || height <= 0f) return@render null
-        path.addRoundRect(0f, 0f, width, height, radii, Path.Direction.CW)
-        val corners = floatArrayOf(radii[0], radii[2], radii[4], radii[6])
-        GlassSegment(left, top, width, height, path, corners)
+    ): Boolean {
+        if (GlassMode.rimOnly) return drawSegmentRim(drawScope, left, top, width, height, radii, style, alpha)
+        return render(drawScope, key, blurRadius, tint, style, alpha, fine = true) { _, _, path ->
+            if (width <= 0f || height <= 0f) return@render null
+            path.addRoundRect(0f, 0f, width, height, radii, Path.Direction.CW)
+            val corners = floatArrayOf(radii[0], radii[2], radii[4], radii[6])
+            GlassSegment(left, top, width, height, path, corners)
+        }
     }
 
     fun drawView(
@@ -213,7 +226,14 @@ object ComposeLiquidGlass : BackdropClient {
         openSmallEdges: Boolean = false,
         join: GlassJoin? = null
     ): Boolean {
-        if (width <= 0f || height <= 0f || !view.isAttachedToWindow) return false
+        if (width <= 0f || height <= 0f) return false
+        if (GlassMode.rimOnly) {
+            val density = view.resources.displayMetrics.density
+            val bounds = RectF(left, top, left + width, top + height)
+            GlassRim.draw(canvas, bounds, radii, density, alpha, sheen = false, rim = style.rim, reflection = 0f)
+            return true
+        }
+        if (!view.isAttachedToWindow) return false
 
         val ghostRoot = GhostPlacement.resolve(view, view.width.toFloat(), view.height.toFloat(), ghostPlacement)
         val scaleX: Float
@@ -417,6 +437,52 @@ object ComposeLiquidGlass : BackdropClient {
         )
         canvas.restore()
         return drawn
+    }
+
+    /**
+     * rim-only 路径：仅用 ComposeToolkit 解析出 outline 尺寸与圆角，然后调用 GlassRim 画描边高光。
+     * 不注册 BackdropCapture，不创建 RenderNode / RuntimeShader / blur。
+     */
+    private fun drawRimOnly(drawScope: Any, shape: Any, style: LiquidGlassStyle, alpha: Float): Boolean {
+        val packedSize = ComposeToolkit.drawSize(drawScope) ?: return false
+        val width = Float.fromBits((packedSize ushr 32).toInt())
+        val height = Float.fromBits((packedSize and 0xFFFFFFFFL).toInt())
+        if (width <= 0f || height <= 0f) return false
+        val outline = ComposeToolkit.outline(shape, drawScope)
+        val radii = outline?.let { ComposeToolkit.outlineRadii(it) }
+            ?: run {
+                val r = outline?.let { ComposeToolkit.outlineCornerRadius(it) }
+                    ?: (minOf(width, height) / 2f)
+                FloatArray(8) { r }
+            }
+        val canvas = ComposeToolkit.nativeCanvas(drawScope) ?: return false
+        val density = drawScope.call("getDensity") as? Float ?: 1f
+        val bounds = RectF(0f, 0f, width, height)
+        GlassRim.draw(canvas, bounds, radii, density, alpha, sheen = false, rim = style.rim, reflection = 0f)
+        return true
+    }
+
+    /** drawSegment / drawRounded 的 rim-only 路径。width<0 时表示用 drawScope 尺寸。 */
+    private fun drawSegmentRim(
+        drawScope: Any,
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        radii: FloatArray?,
+        style: LiquidGlassStyle,
+        alpha: Float
+    ): Boolean {
+        val packedSize = ComposeToolkit.drawSize(drawScope) ?: return false
+        val w = if (width < 0f) Float.fromBits((packedSize ushr 32).toInt()) else width
+        val h = if (height < 0f) Float.fromBits((packedSize and 0xFFFFFFFFL).toInt()) else height
+        if (w <= 0f || h <= 0f) return false
+        val canvas = ComposeToolkit.nativeCanvas(drawScope) ?: return false
+        val density = drawScope.call("getDensity") as? Float ?: 1f
+        val rr = radii ?: FloatArray(8) { minOf(w, h) / 2f }
+        val bounds = RectF(left, top, left + w, top + h)
+        GlassRim.draw(canvas, bounds, rr, density, alpha, sheen = false, rim = style.rim, reflection = 0f)
+        return true
     }
 
     private fun packOffset(x: Float, y: Float): Long =

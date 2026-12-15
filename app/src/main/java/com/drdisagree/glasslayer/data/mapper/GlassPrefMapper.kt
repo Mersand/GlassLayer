@@ -41,10 +41,13 @@ object GlassPrefMapper {
         GlassToggle.CHARGING_RIPPLE -> PrefKeys.CHARGING_RIPPLE
         GlassToggle.SWITCH_PRESS -> PrefKeys.SWITCH_PRESS
         GlassToggle.BUTTON_PRESS -> PrefKeys.BUTTON_PRESS
+        GlassToggle.RIM_ONLY -> PrefKeys.RIM_ONLY
+        GlassToggle.HEADS_UP_BLUR -> PrefKeys.HEADS_UP_BLUR
     }
-
     fun default(toggle: GlassToggle): Boolean = when (toggle) {
         GlassToggle.ENABLED -> PrefKeys.DEFAULT_ENABLED
+        GlassToggle.RIM_ONLY -> PrefKeys.DEFAULT_RIM_ONLY
+        GlassToggle.HEADS_UP_BLUR -> PrefKeys.DEFAULT_HEADS_UP_BLUR
         GlassToggle.LOCKSCREEN_NOTIFICATIONS, GlassToggle.LOCKSCREEN_SHORTCUTS, GlassToggle.LOCKSCREEN_CLOCK, GlassToggle.FINGERPRINT, GlassToggle.BOUNCER -> PrefKeys.DEFAULT_LOCKSCREEN
         else -> PrefKeys.DEFAULT_MODULE
     }

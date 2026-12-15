@@ -162,6 +162,20 @@ object ComposeToolkit {
         return Float.fromBits((packed ushr 32).toInt())
     }
 
+    /** 8 个圆角半径（4 角 × [x, y]），按 addRoundRect 要求的顺序。非圆角形状返回 null。 */
+    fun outlineRadii(outline: Any): FloatArray? {
+        val roundRect = outline.field("roundRect") ?: return null
+        return listOf(
+            "topLeftCornerRadius",
+            "topRightCornerRadius",
+            "bottomRightCornerRadius",
+            "bottomLeftCornerRadius"
+        ).flatMap { name ->
+            val packed = roundRect.field(name) as? Long ?: 0L
+            listOf(Float.fromBits((packed ushr 32).toInt()), Float.fromBits((packed and 0xFFFFFFFFL).toInt()))
+        }.toFloatArray()
+    }
+
     fun outlinePath(outline: Any): Path? {
         outline.field("roundRect")?.let { roundRect ->
             val radii = listOf(

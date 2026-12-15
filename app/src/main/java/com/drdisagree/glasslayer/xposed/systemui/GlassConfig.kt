@@ -7,6 +7,7 @@ import com.drdisagree.glasslayer.domain.model.PerformanceMode
 import com.drdisagree.glasslayer.domain.model.BatterySaverBackground
 import com.drdisagree.glasslayer.domain.model.ThermalAction
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
+import com.drdisagree.glasslayer.xposed.glass.GlassMode
 import com.drdisagree.glasslayer.xposed.glass.LiquidGlassStyle
 import com.drdisagree.glasslayer.xposed.prefs.ModulePrefs
 
@@ -185,14 +186,18 @@ object GlassConfig {
     var keyboardAccentTint = PrefKeys.DEFAULT_KEYBOARD_ACCENT_TINT / 100f
         private set
 
+    var rimOnly = PrefKeys.DEFAULT_RIM_ONLY
+        private set
+    var headsUpBlur = PrefKeys.DEFAULT_HEADS_UP_BLUR
+        private set
+
     @Volatile
     private var global = SurfaceStyle(PrefKeys.DEFAULT_BLUR_RADIUS * density(), LiquidGlassStyle())
-
     @Volatile
     private var surfaces: Map<String, SurfaceStyle> = emptyMap()
 
     val isActive: Boolean
-        get() = enabled && ComposeLiquidGlass.isAvailable
+        get() = enabled && (rimOnly || ComposeLiquidGlass.isAvailable)
 
     val tilesActive: Boolean
         get() = isActive && tiles
@@ -207,7 +212,7 @@ object GlassConfig {
         get() = isActive && media
 
     val shadeBackgroundActive: Boolean
-        get() = isActive && shadeBackground
+        get() = isActive && shadeBackground && !rimOnly
 
     val notificationsActive: Boolean
         get() = isActive && notifications
@@ -222,7 +227,7 @@ object GlassConfig {
         get() = isActive && lockscreenShortcuts && !DozeTracker.isDozing
 
     val lockscreenClockActive: Boolean
-        get() = isActive && lockscreenClock && !DozeTracker.isDozing
+        get() = isActive && lockscreenClock && !rimOnly && !DozeTracker.isDozing
 
     val fingerprintActive: Boolean
         get() = isActive && fingerprint
@@ -246,7 +251,7 @@ object GlassConfig {
         get() = enabled && qsMotion
 
     val unlockRippleActive: Boolean
-        get() = enabled && unlockRipple
+        get() = enabled && unlockRipple && !rimOnly
 
     val chargingRippleActive: Boolean
         get() = unlockRippleActive && chargingRipple
@@ -282,7 +287,7 @@ object GlassConfig {
         get() = enabled && keyboard
 
     val glassAvailable: Boolean
-        get() = liveGlass && isActive
+        get() = liveGlass && enabled && !rimOnly && ComposeLiquidGlass.isAvailable
 
     var liveGlass = true
 
@@ -293,6 +298,9 @@ object GlassConfig {
 
     fun reload() {
         masterEnabled = ModulePrefs.boolean(PrefKeys.ENABLED, PrefKeys.DEFAULT_ENABLED)
+        rimOnly = ModulePrefs.boolean(PrefKeys.RIM_ONLY, PrefKeys.DEFAULT_RIM_ONLY)
+        GlassMode.rimOnly = rimOnly
+        headsUpBlur = ModulePrefs.boolean(PrefKeys.HEADS_UP_BLUR, PrefKeys.DEFAULT_HEADS_UP_BLUR)
         val blurDp = ModulePrefs.float(PrefKeys.BLUR_RADIUS, PrefKeys.DEFAULT_BLUR_RADIUS)
         val refraction = ModulePrefs.float(PrefKeys.REFRACTION, PrefKeys.DEFAULT_STYLE)
         val reflection = ModulePrefs.float(PrefKeys.REFLECTION, PrefKeys.DEFAULT_STYLE)
@@ -308,49 +316,49 @@ object GlassConfig {
                 override(surface, PrefKeys.SHADOW, shadow)
             )
         }
-        tileTint = percent(PrefKeys.TILE_TINT, PrefKeys.DEFAULT_TILE_TINT)
-        activeTileTint = percent(PrefKeys.ACTIVE_TILE_TINT, PrefKeys.DEFAULT_ACTIVE_TILE_TINT)
-        footerTint = percent(PrefKeys.FOOTER_TINT, PrefKeys.DEFAULT_FOOTER_TINT)
-        activeFooterTint = percent(PrefKeys.ACTIVE_FOOTER_TINT, PrefKeys.DEFAULT_ACTIVE_FOOTER_TINT)
-        brightnessTint = percent(PrefKeys.BRIGHTNESS_TINT, PrefKeys.DEFAULT_BRIGHTNESS_TINT)
-        activeBrightnessTint = percent(PrefKeys.ACTIVE_BRIGHTNESS_TINT, PrefKeys.DEFAULT_ACTIVE_BRIGHTNESS_TINT)
-        mediaTint = percent(PrefKeys.MEDIA_TINT, PrefKeys.DEFAULT_MEDIA_TINT)
-        backgroundDim = percent(PrefKeys.BACKGROUND_DIM, PrefKeys.DEFAULT_BACKGROUND_DIM)
-        backgroundBlur = percent(PrefKeys.BACKGROUND_BLUR, PrefKeys.DEFAULT_BACKGROUND_BLUR)
+        tileTint = tintPercent(PrefKeys.TILE_TINT, PrefKeys.DEFAULT_TILE_TINT)
+        activeTileTint = tintPercent(PrefKeys.ACTIVE_TILE_TINT, PrefKeys.DEFAULT_ACTIVE_TILE_TINT)
+        footerTint = tintPercent(PrefKeys.FOOTER_TINT, PrefKeys.DEFAULT_FOOTER_TINT)
+        activeFooterTint = tintPercent(PrefKeys.ACTIVE_FOOTER_TINT, PrefKeys.DEFAULT_ACTIVE_FOOTER_TINT)
+        brightnessTint = tintPercent(PrefKeys.BRIGHTNESS_TINT, PrefKeys.DEFAULT_BRIGHTNESS_TINT)
+        activeBrightnessTint = tintPercent(PrefKeys.ACTIVE_BRIGHTNESS_TINT, PrefKeys.DEFAULT_ACTIVE_BRIGHTNESS_TINT)
+        mediaTint = tintPercent(PrefKeys.MEDIA_TINT, PrefKeys.DEFAULT_MEDIA_TINT)
+        backgroundDim = tintPercent(PrefKeys.BACKGROUND_DIM, PrefKeys.DEFAULT_BACKGROUND_DIM)
+        backgroundBlur = tintPercent(PrefKeys.BACKGROUND_BLUR, PrefKeys.DEFAULT_BACKGROUND_BLUR)
         tiles = ModulePrefs.boolean(PrefKeys.TILES, PrefKeys.DEFAULT_MODULE)
         footer = ModulePrefs.boolean(PrefKeys.FOOTER, PrefKeys.DEFAULT_MODULE)
         brightness = ModulePrefs.boolean(PrefKeys.BRIGHTNESS, PrefKeys.DEFAULT_MODULE)
         media = ModulePrefs.boolean(PrefKeys.MEDIA, PrefKeys.DEFAULT_MODULE)
         shadeBackground = ModulePrefs.boolean(PrefKeys.SHADE_BACKGROUND, PrefKeys.DEFAULT_MODULE)
         notifications = ModulePrefs.boolean(PrefKeys.NOTIFICATIONS, PrefKeys.DEFAULT_MODULE)
-        notificationTint = percent(PrefKeys.NOTIFICATION_TINT, PrefKeys.DEFAULT_NOTIFICATION_TINT)
+        notificationTint = tintPercent(PrefKeys.NOTIFICATION_TINT, PrefKeys.DEFAULT_NOTIFICATION_TINT)
         notificationFooterTint =
-            percent(PrefKeys.NOTIFICATION_FOOTER_TINT, PrefKeys.DEFAULT_NOTIFICATION_FOOTER_TINT)
+            tintPercent(PrefKeys.NOTIFICATION_FOOTER_TINT, PrefKeys.DEFAULT_NOTIFICATION_FOOTER_TINT)
         headsUp = ModulePrefs.boolean(PrefKeys.HEADS_UP, PrefKeys.DEFAULT_MODULE)
-        headsUpTint = percent(PrefKeys.HEADS_UP_TINT, PrefKeys.DEFAULT_HEADS_UP_TINT)
+        headsUpTint = tintPercent(PrefKeys.HEADS_UP_TINT, PrefKeys.DEFAULT_HEADS_UP_TINT)
         lockscreenNotifications =
             ModulePrefs.boolean(PrefKeys.LOCKSCREEN_NOTIFICATIONS, PrefKeys.DEFAULT_LOCKSCREEN)
         lockscreenNotificationTint =
-            percent(PrefKeys.LOCKSCREEN_NOTIFICATION_TINT, PrefKeys.DEFAULT_LOCKSCREEN_NOTIFICATION_TINT)
+            tintPercent(PrefKeys.LOCKSCREEN_NOTIFICATION_TINT, PrefKeys.DEFAULT_LOCKSCREEN_NOTIFICATION_TINT)
         lockscreenShortcuts = ModulePrefs.boolean(PrefKeys.LOCKSCREEN_SHORTCUTS, PrefKeys.DEFAULT_LOCKSCREEN)
         lockscreenShortcutTint =
-            percent(PrefKeys.LOCKSCREEN_SHORTCUT_TINT, PrefKeys.DEFAULT_LOCKSCREEN_SHORTCUT_TINT)
+            tintPercent(PrefKeys.LOCKSCREEN_SHORTCUT_TINT, PrefKeys.DEFAULT_LOCKSCREEN_SHORTCUT_TINT)
         lockscreenClock = ModulePrefs.boolean(PrefKeys.LOCKSCREEN_CLOCK, PrefKeys.DEFAULT_LOCKSCREEN)
         lockscreenClockTint =
-            percent(PrefKeys.LOCKSCREEN_CLOCK_TINT, PrefKeys.DEFAULT_LOCKSCREEN_CLOCK_TINT)
+            tintPercent(PrefKeys.LOCKSCREEN_CLOCK_TINT, PrefKeys.DEFAULT_LOCKSCREEN_CLOCK_TINT)
         bouncer = ModulePrefs.boolean(PrefKeys.BOUNCER, PrefKeys.DEFAULT_LOCKSCREEN)
-        bouncerTint = percent(PrefKeys.BOUNCER_TINT, PrefKeys.DEFAULT_BOUNCER_TINT)
+        bouncerTint = tintPercent(PrefKeys.BOUNCER_TINT, PrefKeys.DEFAULT_BOUNCER_TINT)
         fingerprint = ModulePrefs.boolean(PrefKeys.FINGERPRINT, PrefKeys.DEFAULT_LOCKSCREEN)
-        fingerprintTint = percent(PrefKeys.FINGERPRINT_TINT, PrefKeys.DEFAULT_FINGERPRINT_TINT)
-        bouncerAccentTint = percent(PrefKeys.BOUNCER_ACCENT_TINT, PrefKeys.DEFAULT_BOUNCER_ACCENT_TINT)
+        fingerprintTint = tintPercent(PrefKeys.FINGERPRINT_TINT, PrefKeys.DEFAULT_FINGERPRINT_TINT)
+        bouncerAccentTint = tintPercent(PrefKeys.BOUNCER_ACCENT_TINT, PrefKeys.DEFAULT_BOUNCER_ACCENT_TINT)
         volume = ModulePrefs.boolean(PrefKeys.VOLUME, PrefKeys.DEFAULT_MODULE)
-        volumeTint = percent(PrefKeys.VOLUME_TINT, PrefKeys.DEFAULT_VOLUME_TINT)
-        volumeSliderTint = percent(PrefKeys.VOLUME_SLIDER_TINT, PrefKeys.DEFAULT_VOLUME_SLIDER_TINT)
-        activeVolumeSliderTint = percent(PrefKeys.ACTIVE_VOLUME_SLIDER_TINT, PrefKeys.DEFAULT_ACTIVE_VOLUME_SLIDER_TINT)
+        volumeTint = tintPercent(PrefKeys.VOLUME_TINT, PrefKeys.DEFAULT_VOLUME_TINT)
+        volumeSliderTint = tintPercent(PrefKeys.VOLUME_SLIDER_TINT, PrefKeys.DEFAULT_VOLUME_SLIDER_TINT)
+        activeVolumeSliderTint = tintPercent(PrefKeys.ACTIVE_VOLUME_SLIDER_TINT, PrefKeys.DEFAULT_ACTIVE_VOLUME_SLIDER_TINT)
         powerMenu = ModulePrefs.boolean(PrefKeys.POWER_MENU, PrefKeys.DEFAULT_MODULE)
-        powerMenuTint = percent(PrefKeys.POWER_MENU_TINT, PrefKeys.DEFAULT_POWER_MENU_TINT)
-        powerMenuButtonTint = percent(PrefKeys.POWER_MENU_BUTTON_TINT, PrefKeys.DEFAULT_POWER_MENU_BUTTON_TINT)
-        powerMenuAccentTint = percent(PrefKeys.POWER_MENU_ACCENT_TINT, PrefKeys.DEFAULT_POWER_MENU_ACCENT_TINT)
+        powerMenuTint = tintPercent(PrefKeys.POWER_MENU_TINT, PrefKeys.DEFAULT_POWER_MENU_TINT)
+        powerMenuButtonTint = tintPercent(PrefKeys.POWER_MENU_BUTTON_TINT, PrefKeys.DEFAULT_POWER_MENU_BUTTON_TINT)
+        powerMenuAccentTint = tintPercent(PrefKeys.POWER_MENU_ACCENT_TINT, PrefKeys.DEFAULT_POWER_MENU_ACCENT_TINT)
         switches = ModulePrefs.boolean(PrefKeys.SWITCHES, PrefKeys.DEFAULT_MODULE)
         switchPress = ModulePrefs.boolean(PrefKeys.SWITCH_PRESS, PrefKeys.DEFAULT_MODULE)
         buttonPress = ModulePrefs.boolean(PrefKeys.BUTTON_PRESS, PrefKeys.DEFAULT_MODULE)
@@ -363,7 +371,7 @@ object GlassConfig {
         batterySaverBackground = BatterySaverBackground.entries.getOrNull(
             ModulePrefs.float(PrefKeys.BATTERY_SAVER_BACKGROUND, BatterySaverBackground.SEMI_TRANSPARENT.ordinal.toFloat()).toInt()
         ) ?: BatterySaverBackground.SEMI_TRANSPARENT
-        switchTint = percent(PrefKeys.SWITCH_TINT, PrefKeys.DEFAULT_SWITCH_TINT)
+        switchTint = tintPercent(PrefKeys.SWITCH_TINT, PrefKeys.DEFAULT_SWITCH_TINT)
         sliders = ModulePrefs.boolean(PrefKeys.SLIDERS, PrefKeys.DEFAULT_MODULE)
         qsMotion = ModulePrefs.boolean(PrefKeys.QS_MOTION, PrefKeys.DEFAULT_MODULE)
         unlockRipple = ModulePrefs.boolean(PrefKeys.UNLOCK_RIPPLE, PrefKeys.DEFAULT_MODULE)
@@ -371,39 +379,39 @@ object GlassConfig {
         unlockRippleDurationMs = ModulePrefs.float(PrefKeys.UNLOCK_RIPPLE_DURATION, PrefKeys.DEFAULT_UNLOCK_RIPPLE_DURATION).toLong()
         unlockRippleStrength = percent(PrefKeys.UNLOCK_RIPPLE_STRENGTH, PrefKeys.DEFAULT_UNLOCK_RIPPLE_STRENGTH)
         unlockRippleSpeed = percent(PrefKeys.UNLOCK_RIPPLE_SPEED, PrefKeys.DEFAULT_UNLOCK_RIPPLE_SPEED)
-        sliderTint = percent(PrefKeys.SLIDER_TINT, PrefKeys.DEFAULT_SLIDER_TINT)
-        activeSliderTint = percent(PrefKeys.ACTIVE_SLIDER_TINT, PrefKeys.DEFAULT_ACTIVE_SLIDER_TINT)
+        sliderTint = tintPercent(PrefKeys.SLIDER_TINT, PrefKeys.DEFAULT_SLIDER_TINT)
+        activeSliderTint = tintPercent(PrefKeys.ACTIVE_SLIDER_TINT, PrefKeys.DEFAULT_ACTIVE_SLIDER_TINT)
         buttons = ModulePrefs.boolean(PrefKeys.BUTTONS, PrefKeys.DEFAULT_MODULE)
-        buttonTint = percent(PrefKeys.BUTTON_TINT, PrefKeys.DEFAULT_BUTTON_TINT)
+        buttonTint = tintPercent(PrefKeys.BUTTON_TINT, PrefKeys.DEFAULT_BUTTON_TINT)
         volumePanel = ModulePrefs.boolean(PrefKeys.VOLUME_PANEL, PrefKeys.DEFAULT_MODULE)
-        volumePanelTint = percent(PrefKeys.VOLUME_PANEL_TINT, PrefKeys.DEFAULT_VOLUME_PANEL_TINT)
-        volumePanelButtonTint = percent(PrefKeys.VOLUME_PANEL_BUTTON_TINT, PrefKeys.DEFAULT_VOLUME_PANEL_BUTTON_TINT)
-        activeVolumePanelButtonTint = percent(PrefKeys.ACTIVE_VOLUME_PANEL_BUTTON_TINT, PrefKeys.DEFAULT_ACTIVE_VOLUME_PANEL_BUTTON_TINT)
-        volumePanelSliderTint = percent(PrefKeys.VOLUME_PANEL_SLIDER_TINT, PrefKeys.DEFAULT_VOLUME_PANEL_SLIDER_TINT)
-        activeVolumePanelSliderTint = percent(PrefKeys.ACTIVE_VOLUME_PANEL_SLIDER_TINT, PrefKeys.DEFAULT_ACTIVE_VOLUME_PANEL_SLIDER_TINT)
+        volumePanelTint = tintPercent(PrefKeys.VOLUME_PANEL_TINT, PrefKeys.DEFAULT_VOLUME_PANEL_TINT)
+        volumePanelButtonTint = tintPercent(PrefKeys.VOLUME_PANEL_BUTTON_TINT, PrefKeys.DEFAULT_VOLUME_PANEL_BUTTON_TINT)
+        activeVolumePanelButtonTint = tintPercent(PrefKeys.ACTIVE_VOLUME_PANEL_BUTTON_TINT, PrefKeys.DEFAULT_ACTIVE_VOLUME_PANEL_BUTTON_TINT)
+        volumePanelSliderTint = tintPercent(PrefKeys.VOLUME_PANEL_SLIDER_TINT, PrefKeys.DEFAULT_VOLUME_PANEL_SLIDER_TINT)
+        activeVolumePanelSliderTint = tintPercent(PrefKeys.ACTIVE_VOLUME_PANEL_SLIDER_TINT, PrefKeys.DEFAULT_ACTIVE_VOLUME_PANEL_SLIDER_TINT)
         dialogs = ModulePrefs.boolean(PrefKeys.DIALOGS, PrefKeys.DEFAULT_MODULE)
-        dialogTint = percent(PrefKeys.DIALOG_TINT, PrefKeys.DEFAULT_DIALOG_TINT)
-        dialogButtonTint = percent(PrefKeys.DIALOG_BUTTON_TINT, PrefKeys.DEFAULT_DIALOG_BUTTON_TINT)
-        dialogAccentTint = percent(PrefKeys.DIALOG_ACCENT_TINT, PrefKeys.DEFAULT_DIALOG_ACCENT_TINT)
-        dialogActiveTint = percent(PrefKeys.DIALOG_ACTIVE_TINT, PrefKeys.DEFAULT_DIALOG_ACTIVE_TINT)
+        dialogTint = tintPercent(PrefKeys.DIALOG_TINT, PrefKeys.DEFAULT_DIALOG_TINT)
+        dialogButtonTint = tintPercent(PrefKeys.DIALOG_BUTTON_TINT, PrefKeys.DEFAULT_DIALOG_BUTTON_TINT)
+        dialogAccentTint = tintPercent(PrefKeys.DIALOG_ACCENT_TINT, PrefKeys.DEFAULT_DIALOG_ACCENT_TINT)
+        dialogActiveTint = tintPercent(PrefKeys.DIALOG_ACTIVE_TINT, PrefKeys.DEFAULT_DIALOG_ACTIVE_TINT)
         toasts = ModulePrefs.boolean(PrefKeys.TOASTS, PrefKeys.DEFAULT_MODULE)
-        toastTint = percent(PrefKeys.TOAST_TINT, PrefKeys.DEFAULT_TOAST_TINT)
+        toastTint = tintPercent(PrefKeys.TOAST_TINT, PrefKeys.DEFAULT_TOAST_TINT)
         backGesture = ModulePrefs.boolean(PrefKeys.BACK_GESTURE, PrefKeys.DEFAULT_MODULE)
-        backGestureTint = percent(PrefKeys.BACK_GESTURE_TINT, PrefKeys.DEFAULT_BACK_GESTURE_TINT)
+        backGestureTint = tintPercent(PrefKeys.BACK_GESTURE_TINT, PrefKeys.DEFAULT_BACK_GESTURE_TINT)
         statusBarChips = ModulePrefs.boolean(PrefKeys.STATUS_BAR_CHIPS, PrefKeys.DEFAULT_MODULE)
-        statusBarChipTint = percent(PrefKeys.STATUS_BAR_CHIP_TINT, PrefKeys.DEFAULT_STATUS_BAR_CHIP_TINT)
+        statusBarChipTint = tintPercent(PrefKeys.STATUS_BAR_CHIP_TINT, PrefKeys.DEFAULT_STATUS_BAR_CHIP_TINT)
         transitions = ModulePrefs.boolean(PrefKeys.TRANSITIONS, PrefKeys.DEFAULT_MODULE)
-        transitionTint = percent(PrefKeys.TRANSITION_TINT, PrefKeys.DEFAULT_TRANSITION_TINT)
+        transitionTint = tintPercent(PrefKeys.TRANSITION_TINT, PrefKeys.DEFAULT_TRANSITION_TINT)
         settingsCards = ModulePrefs.boolean(PrefKeys.SETTINGS_CARDS, PrefKeys.DEFAULT_MODULE)
-        settingsCardTint = percent(PrefKeys.SETTINGS_CARD_TINT, PrefKeys.DEFAULT_SETTINGS_CARD_TINT)
-        settingsIconTint = percent(PrefKeys.SETTINGS_ICON_TINT, PrefKeys.DEFAULT_SETTINGS_ICON_TINT)
-        settingsAccentTint = percent(PrefKeys.SETTINGS_ACCENT_TINT, PrefKeys.DEFAULT_SETTINGS_ACCENT_TINT)
+        settingsCardTint = tintPercent(PrefKeys.SETTINGS_CARD_TINT, PrefKeys.DEFAULT_SETTINGS_CARD_TINT)
+        settingsIconTint = tintPercent(PrefKeys.SETTINGS_ICON_TINT, PrefKeys.DEFAULT_SETTINGS_ICON_TINT)
+        settingsAccentTint = tintPercent(PrefKeys.SETTINGS_ACCENT_TINT, PrefKeys.DEFAULT_SETTINGS_ACCENT_TINT)
         installerDialogs = ModulePrefs.boolean(PrefKeys.INSTALLER_DIALOGS, PrefKeys.DEFAULT_MODULE)
-        installerDialogTint = percent(PrefKeys.INSTALLER_DIALOG_TINT, PrefKeys.DEFAULT_INSTALLER_DIALOG_TINT)
+        installerDialogTint = tintPercent(PrefKeys.INSTALLER_DIALOG_TINT, PrefKeys.DEFAULT_INSTALLER_DIALOG_TINT)
         keyboard = ModulePrefs.boolean(PrefKeys.KEYBOARD, PrefKeys.DEFAULT_MODULE)
-        keyboardTint = percent(PrefKeys.KEYBOARD_TINT, PrefKeys.DEFAULT_KEYBOARD_TINT)
-        keyboardKeyTint = percent(PrefKeys.KEYBOARD_KEY_TINT, PrefKeys.DEFAULT_KEYBOARD_KEY_TINT)
-        keyboardAccentTint = percent(PrefKeys.KEYBOARD_ACCENT_TINT, PrefKeys.DEFAULT_KEYBOARD_ACCENT_TINT)
+        keyboardTint = tintPercent(PrefKeys.KEYBOARD_TINT, PrefKeys.DEFAULT_KEYBOARD_TINT)
+        keyboardKeyTint = tintPercent(PrefKeys.KEYBOARD_KEY_TINT, PrefKeys.DEFAULT_KEYBOARD_KEY_TINT)
+        keyboardAccentTint = tintPercent(PrefKeys.KEYBOARD_ACCENT_TINT, PrefKeys.DEFAULT_KEYBOARD_ACCENT_TINT)
     }
 
     private fun styleOf(blurDp: Float, refraction: Float, reflection: Float, rim: Float, shadow: Float) =
@@ -425,4 +433,6 @@ object GlassConfig {
     private fun density(): Float = Resources.getSystem().displayMetrics.density
 
     private fun percent(key: String, default: Float): Float = ModulePrefs.float(key, default) / 100f
+    /** rimOnly 下不绘制玻璃，染色应保持原生 1.0，避免把原生背景改透明后没有玻璃衬托 */
+    private fun tintPercent(key: String, default: Float): Float = if (rimOnly) 1f else percent(key, default)
 }
