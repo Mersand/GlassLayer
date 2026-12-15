@@ -26,6 +26,7 @@ import com.drdisagree.glasslayer.xposed.compose.ComposeModifiers
 import com.drdisagree.glasslayer.xposed.compose.ComposeToolkit
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
 import com.drdisagree.glasslayer.xposed.glass.GlassRim
+import com.drdisagree.glasslayer.xposed.glass.GlassTheme
 import com.drdisagree.glasslayer.xposed.glass.PressHighlight
 import com.drdisagree.glasslayer.xposed.glass.PressSpring
 import com.drdisagree.glasslayer.xposed.hook.Guard
@@ -223,7 +224,8 @@ object ButtonGlass {
             rimRect.set(0f, 0f, width, height)
             rimRadii.fill(radius)
             val strength = if (live) Color.alpha(tintedFill) / OPAQUE.toFloat() else 1f
-            GlassRim.draw(canvas, rimRect, rimRadii, density, strength, sheen = false)
+            // 描边明暗跟随按钮实际填充色：浅色填充上用深色描边才看得见
+            GlassRim.draw(canvas, rimRect, rimRadii, density, strength, sheen = false, darkOnLight = GlassTheme.darkOnLight(tintedFill))
             if (press > 0f) {
                 val path = outline?.let { ComposeToolkit.outlinePath(it) } ?: fallbackPath.apply {
                     rewind()

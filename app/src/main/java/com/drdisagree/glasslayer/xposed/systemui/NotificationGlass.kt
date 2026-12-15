@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -17,6 +18,7 @@ import androidx.core.graphics.ColorUtils
 import com.drdisagree.glasslayer.data.source.PrefKeys
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
 import com.drdisagree.glasslayer.xposed.glass.GlassMode
+import com.drdisagree.glasslayer.xposed.glass.GlassRim
 import com.drdisagree.glasslayer.xposed.hook.Guard
 import com.drdisagree.glasslayer.xposed.hook.HookEnv
 import com.drdisagree.glasslayer.xposed.hook.HostApplication
@@ -60,7 +62,19 @@ object NotificationGlass {
 
     fun install(): Int {
         var hooks = 0
+        // rim-only 下 rim 必须画在原生 onDraw 之后，否则会被 mBackground.draw() 盖掉。
+        // EvoX 自己也是在 mBackground 画完之后才画 LiquidGlass.drawRim()。
+        hooks += HookEnv.findClass(BACKGROUND_VIEW).hookAllAfter("onDraw") { chain, _ ->
+            val view = chain.thisObject as View
+            backgroundViews.add(view)
+            if (!GlassMode.rimOnly) return@hookAllAfter
+            val canvas = chain.args.firstOrNull() as? Canvas ?: return@hookAllAfter
+            Guard.run("NotificationGlass.rim", Unit) { drawNotificationRim(view, canvas) }
+        }
+        // 非 rimOnly 的玻璃路径仍走 before：那套要走 ComposeLiquidGlass.drawView，
+        // 需要在系统背景之前落笔，否则会盖住通知内容。
         hooks += HookEnv.findClass(BACKGROUND_VIEW).hookAllBefore("onDraw") { chain ->
+            if (GlassMode.rimOnly) return@hookAllBefore
             val canvas = chain.args.firstOrNull() as? Canvas ?: return@hookAllBefore
             val view = chain.thisObject as View
             backgroundViews.add(view)
@@ -124,6 +138,75 @@ object NotificationGlass {
         pinned -> PrefKeys.HEADS_UP
         onKeyguard -> PrefKeys.LOCKSCREEN_NOTIFICATIONS
         else -> PrefKeys.NOTIFICATIONS
+    }
+
+    /**
+     * rim-only 路径：只按通知卡片的实际圆角与高度画高光，不碰任何染色与层结构。
+     *
+     * 几何与原 drawNotificationGlass 保持一致（clip、actualWidth、bottom 收缩），
+     * 保证 rim 贴合系统卡片边缘。绘制发生在原生 onDraw 之后，因此不会被盖。
+     */
+    private fun drawNotificationRim(view: View, canvas: Canvas) {
+        if (!GlassConfig.notificationsActive) return
+        val row = view.parent as? View
+        val pinned = row?.call("isPinned") == true
+        val onKeyguard = row?.field("mOnKeyguard") == true
+        if (pinned && !GlassConfig.headsUpActive) return
+        if (onKeyguard && !GlassConfig.lockscreenNotificationsActive) return
+        if (view.field("mExpandAnimationRunning") == true) return
+
+        val drawableAlpha = (view.field("mDrawableAlpha") as? Number)?.toInt() ?: 255
+        val actualWidth = (view.field("mActualWidth") as? Int)?.takeIf { it >= 0 }?.coerceAtMost(view.width) ?: view.width
+        if (drawableAlpha == 0 || actualWidth <= 0) return
+        // 分组折叠时系统把整块背景藏起来（mShowNoBackground），此时不该有 rim
+        val expandedGroup = row?.call("isSummaryWithChildren") == true &&
+                (row.field("mShowNoBackground") as? Boolean ?: (row.call("isGroupExpanded") == true))
+        if (expandedGroup) return
+        // EvoX 若自己已经画了 rim，就别再叠一遍（会双重高光、过亮）
+        if (stockDrawsRim(view)) return
+
+        val actualHeight = view.field("mActualHeight") as? Int ?: return
+        val clipTop = view.field("mClipTopAmount") as? Int ?: 0
+        val clipBottom = view.field("mClipBottomAmount") as? Int ?: 0
+        val radii = view.field("mCornerRadii") as? FloatArray ?: return
+        if (radii.size < 8 || clipTop + clipBottom >= actualHeight) return
+
+        var bottom = actualHeight.toFloat()
+        if (view.field("mBottomIsRounded") == true && view.field("mBottomAmountClips") == true) {
+            bottom -= clipBottom
+        }
+        val left = if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) view.width - actualWidth else 0
+        val right = left + actualWidth
+
+        val surface = GlassConfig.surface(rowSurface(pinned, onKeyguard))
+        val count = canvas.save()
+        try {
+            canvas.clipRect(left, clipTop, right, actualHeight - clipBottom)
+            GlassRim.draw(
+                canvas,
+                RectF(left.toFloat(), 0f, right.toFloat(), bottom),
+                radii,
+                view.resources.displayMetrics.density,
+                drawableAlpha / 255f,
+                sheen = false,
+                rim = surface.style.rim,
+                reflection = 0f
+            )
+        } finally {
+            canvas.restoreToCount(count)
+        }
+    }
+
+    /** 判断 EvoX / ROM 是否已自行绘制 rim，避免我们重复叠加 */
+    private fun stockDrawsRim(view: View): Boolean = try {
+        val shade = Class.forName("com.android.systemui.qs.shared.style.LiquidGlassShade")
+        val owns = shade.getMethod("ownsShade", android.content.Context::class.java)
+            .invoke(null, view.context) as? Boolean ?: false
+        // ownsShade = LiquidGlass 已启用 且 非 ColorOS 面板 → onDraw 会走 LiquidGlass.drawRim
+        owns
+    } catch (_: Throwable) {
+        // 没有这套类（AOSP 或其他 ROM）时，我们自己画
+        false
     }
 
     private fun drawNotificationGlass(view: View, canvas: Canvas) {

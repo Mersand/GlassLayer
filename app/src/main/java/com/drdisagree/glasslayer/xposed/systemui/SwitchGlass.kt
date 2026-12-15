@@ -21,6 +21,7 @@ import com.drdisagree.glasslayer.xposed.compose.ComposeModifiers
 import com.drdisagree.glasslayer.xposed.compose.ComposeToolkit
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
 import com.drdisagree.glasslayer.xposed.glass.GlassRim
+import com.drdisagree.glasslayer.xposed.glass.GlassTheme
 import com.drdisagree.glasslayer.xposed.hook.Guard
 import com.drdisagree.glasslayer.xposed.hook.HookEnv
 import com.drdisagree.glasslayer.xposed.hook.call
@@ -289,11 +290,22 @@ object SwitchGlass {
         surface: SurfaceStyle
     ) {
         val radius = height / 2f
-        plainPaint.color = ColorBlend.scaleAlpha(color, GlassConfig.switchTint)
+        val scaled = ColorBlend.scaleAlpha(color, GlassConfig.switchTint)
+        plainPaint.color = scaled
         canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, plainPaint)
         rimRect.set(left, top, left + width, top + height)
         rimRadii.fill(radius)
-        GlassRim.draw(canvas, rimRect, rimRadii, density, 1f, rim = surface.style.rim, reflection = surface.style.reflection)
+        // 开关轨道填充可能是亮色（如浅色模式下未开启的灰白），描边需跟随其亮度
+        GlassRim.draw(
+            canvas,
+            rimRect,
+            rimRadii,
+            density,
+            1f,
+            rim = surface.style.rim,
+            reflection = surface.style.reflection,
+            darkOnLight = GlassTheme.darkOnLight(scaled)
+        )
     }
 
     private fun onGlass(root: View?): Boolean = ComposeLiquidGlass.rootHasGlass(root) { key ->
