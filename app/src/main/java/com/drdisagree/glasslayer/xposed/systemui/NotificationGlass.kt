@@ -16,6 +16,7 @@ import android.view.View
 import androidx.core.graphics.ColorUtils
 import com.drdisagree.glasslayer.data.source.PrefKeys
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
+import com.drdisagree.glasslayer.xposed.glass.GlassMode
 import com.drdisagree.glasslayer.xposed.hook.Guard
 import com.drdisagree.glasslayer.xposed.hook.HookEnv
 import com.drdisagree.glasslayer.xposed.hook.HostApplication
@@ -72,7 +73,7 @@ object NotificationGlass {
             val background = header.field("mBackground") as? Drawable ?: return@hookAllBefore
             val stockAlpha = header.extra(HEADER_ALPHA_FIELD) as? Int
 
-            if (GlassConfig.notificationsActive) {
+            if (GlassConfig.notificationsActive && !GlassMode.rimOnly) {
                 if (stockAlpha == null) header.setExtra(HEADER_ALPHA_FIELD, background.alpha)
                 if (background is ColorDrawable) {
                     val stockColor = header.extra(HEADER_COLOR_FIELD) as? Int
@@ -231,9 +232,13 @@ object NotificationGlass {
             if (view.extra(NOTIFICATION_COLOR_FIELD) == null) {
                 view.setExtra(NOTIFICATION_COLOR_FIELD, colorLayer.color)
             }
-            if (colorLayer.color?.defaultColor != Color.TRANSPARENT) colorLayer.setColor(Color.TRANSPARENT)
+            // rimOnly：不清掉 COLOR_LAYER，否则通知卡片会失去系统原生的半透明底，
+            // 原本的窗口级模糊就"看不见"了。
+            if (!GlassMode.rimOnly && colorLayer.color?.defaultColor != Color.TRANSPARENT) {
+                colorLayer.setColor(Color.TRANSPARENT)
+            }
             background.alpha = drawableAlpha
-        } else {
+        } else if (!GlassMode.rimOnly) {
             background.alpha = (drawableAlpha * tintLevel).roundToInt().coerceIn(0, 255)
         }
         view.setExtra(NOTIFICATION_GLASS_FIELD, true)

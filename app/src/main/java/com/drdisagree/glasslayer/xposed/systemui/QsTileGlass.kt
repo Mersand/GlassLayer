@@ -8,6 +8,7 @@ import com.drdisagree.glasslayer.data.source.PrefKeys
 import com.drdisagree.glasslayer.xposed.compose.ComposeModifiers
 import com.drdisagree.glasslayer.xposed.compose.ComposeToolkit
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
+import com.drdisagree.glasslayer.xposed.glass.GlassMode
 import com.drdisagree.glasslayer.xposed.hook.Guard
 import com.drdisagree.glasslayer.xposed.hook.HookEnv
 import com.drdisagree.glasslayer.xposed.hook.anyField
@@ -103,6 +104,9 @@ object QsTileGlass {
 
     private fun applyGlassTileAlpha(tileUiState: Any?, colors: Any?) {
         val state = tileUiState.anyField("visualState", "state") as? Int
+        // rimOnly：不画玻璃，只保留 rim。此时磁贴底色应保持系统原生不透明（系统自己的
+        // 窗口级模糊 / 材质已经在底下生效），否则会把原生模糊一起改没。
+        if (GlassMode.rimOnly) return
         if (state == STATE_ACTIVE) {
             val dualTarget = colors.rgb("background").let { it != null && it != colors.rgb("iconBackground") }
             colors.scaleColorAlpha("background", if (dualTarget) GlassConfig.tileTint else GlassConfig.activeTileTint)

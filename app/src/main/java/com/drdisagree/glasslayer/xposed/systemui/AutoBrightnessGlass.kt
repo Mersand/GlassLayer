@@ -7,6 +7,7 @@ import com.drdisagree.glasslayer.data.source.PrefKeys
 import com.drdisagree.glasslayer.xposed.compose.ComposeModifiers
 import com.drdisagree.glasslayer.xposed.compose.ComposeToolkit
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
+import com.drdisagree.glasslayer.xposed.glass.GlassMode
 import com.drdisagree.glasslayer.xposed.hook.Guard
 import com.drdisagree.glasslayer.xposed.hook.HookEnv
 import com.drdisagree.glasslayer.xposed.hook.call
@@ -73,7 +74,10 @@ object AutoBrightnessGlass {
         val argb = ComposeToolkit.toArgb(args[1] as Long) ?: return
         val tint = if (active) GlassConfig.activeBrightnessTint else GlassConfig.brightnessTint
         val alpha = (OPAQUE * tint).roundToInt().coerceIn(0, OPAQUE)
-        args[1] = ComposeToolkit.colorOf(ColorUtils.setAlphaComponent(argb, alpha))
+        // rimOnly：保留原生底色，靠系统自己的模糊做背景
+        if (!GlassMode.rimOnly) {
+            args[1] = ComposeToolkit.colorOf(ColorUtils.setAlphaComponent(argb, alpha))
+        }
         val drawer = ComposeModifiers.proxy(TAG_GLASS) { drawScope -> draw(drawScope, buttonShape) } ?: return
         ComposeModifiers.drawBehind(modifier, drawer)?.let { args[0] = it }
     }

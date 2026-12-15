@@ -8,6 +8,7 @@ import androidx.core.graphics.ColorUtils
 import com.drdisagree.glasslayer.domain.model.BatterySaverBackground
 import com.drdisagree.glasslayer.xposed.compose.ComposeToolkit
 import com.drdisagree.glasslayer.xposed.glass.BackdropZoom
+import com.drdisagree.glasslayer.xposed.glass.GlassMode
 import com.drdisagree.glasslayer.xposed.hook.Guard
 import com.drdisagree.glasslayer.xposed.hook.HookEnv
 import com.drdisagree.glasslayer.xposed.hook.call
@@ -55,6 +56,8 @@ object ShadeGlass {
         hooks += HookEnv.findClass(SCRIM_CONTROLLER).hookAll("updateScrimColor") { chain ->
             chain.proceedWithArgs { args ->
                 remember(chain.thisObject, chain.executable as? Method, args)
+                // rimOnly：scrim 一旦被改色/改透明度，会盖住系统原生的窗口级模糊
+                if (GlassMode.rimOnly) return@proceedWithArgs
                 if (!GlassConfig.shadeBackgroundActive || usesStockScrim()) return@proceedWithArgs
                 val colorIndex = args.indexOfFirst { it is Int }
                 val alphaIndex = args.indexOfFirst { it is Float }
@@ -83,6 +86,8 @@ object ShadeGlass {
             chain.proceedWithArgs { args ->
                 if (args.size < 3) return@proceedWithArgs
                 val alpha = args[2] ?: return@proceedWithArgs
+                // rimOnly：面板 scrim 动画保持原生，别压住窗口级模糊
+                if (GlassMode.rimOnly) return@proceedWithArgs
                 if (alpha in scrimAlphas.values) return@proceedWithArgs
                 if (!isCalledFromNotificationPanel()) return@proceedWithArgs
 
@@ -111,6 +116,9 @@ object ShadeGlass {
 
         hooks += HookEnv.findClass(BACKGROUND_KT).hookMatching(Regex("background-.*")) { chain ->
             if (panelDepth <= 0 || chain.args.size < 2 || chain.args[1] !is Long) return@hookMatching chain.proceed()
+            // rimOnly：面板底色必须保留系统原生的半透明/模糊材质，
+            // 一旦改成自定义不透明度就会把原生窗口模糊"盖死"。
+            if (GlassMode.rimOnly) return@hookMatching chain.proceed()
             if (!GlassConfig.shadeBackgroundActive || usesStockScrim()) return@hookMatching chain.proceed()
             chain.proceedWithArgs { args -> args[1] = panelColor(args[1] as Long) }
         }
@@ -121,6 +129,8 @@ object ShadeGlass {
                 val title = (args[0].field("mWindowAttributes") as? WindowManager.LayoutParams)?.title?.toString()
                 if (title != SHADE_WINDOW_TITLE) return@proceedWithArgs
                 Guard.run("ShadeGlass.zoom", Unit) { trackZoom(args[0], args.getOrNull(2) as? Float) }
+                // rimOnly：保留系统自己的窗口级模糊半径（这正是我们要的模糊）
+                if (GlassMode.rimOnly) return@proceedWithArgs
                 if (!GlassConfig.shadeBackgroundActive) return@proceedWithArgs
                 val radius = args[1] as? Int ?: return@proceedWithArgs
                 if (radius <= 0) return@proceedWithArgs

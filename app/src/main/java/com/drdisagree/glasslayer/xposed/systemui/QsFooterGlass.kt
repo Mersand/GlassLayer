@@ -7,6 +7,7 @@ import com.drdisagree.glasslayer.data.source.PrefKeys
 import com.drdisagree.glasslayer.xposed.compose.ComposeModifiers
 import com.drdisagree.glasslayer.xposed.compose.ComposeToolkit
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
+import com.drdisagree.glasslayer.xposed.glass.GlassMode
 import com.drdisagree.glasslayer.xposed.hook.Guard
 import com.drdisagree.glasslayer.xposed.hook.HookEnv
 import com.drdisagree.glasslayer.xposed.hook.call
@@ -89,7 +90,10 @@ object QsFooterGlass {
         val color = args[0] as? Long ?: return
         val argb = ComposeToolkit.toArgb(color) ?: return
         val factor = if (buttonType.contains(ACTIVE_FOOTER_BUTTON)) GlassConfig.activeFooterTint else GlassConfig.footerTint
-        args[0] = ComposeToolkit.colorOf(ColorUtils.setAlphaComponent(argb, (255 * factor).roundToInt()))
+        // rimOnly：保留原生底色，否则底部按钮的原生模糊底会消失
+        if (!GlassMode.rimOnly) {
+            args[0] = ComposeToolkit.colorOf(ColorUtils.setAlphaComponent(argb, (255 * factor).roundToInt()))
+        }
 
         val state = footerStates.lastOrNull() ?: ExpandableState()
         val drawer = ComposeModifiers.proxy("QsFooterGlass.draw") { drawScope -> drawFooterGlass(drawScope, state) } ?: return
@@ -109,9 +113,12 @@ object QsFooterGlass {
 
         val color = args[0] as? Long ?: return
         val argb = ComposeToolkit.toArgb(color) ?: return
-        args[0] = ComposeToolkit.colorOf(
-            ColorUtils.setAlphaComponent(argb, (255 * GlassConfig.footerTint).roundToInt())
-        )
+        // rimOnly：保留原生底色
+        if (!GlassMode.rimOnly) {
+            args[0] = ComposeToolkit.colorOf(
+                ColorUtils.setAlphaComponent(argb, (255 * GlassConfig.footerTint).roundToInt())
+            )
+        }
 
         val modifier = args[modifierIndex] ?: return
         val drawer = ComposeModifiers.proxy("QsFooterGlass.chip") { drawScope -> drawFooterChipGlass(drawScope) } ?: return

@@ -14,6 +14,7 @@ import com.drdisagree.glasslayer.data.source.PrefKeys
 import com.drdisagree.glasslayer.xposed.compose.ComposeModifiers
 import com.drdisagree.glasslayer.xposed.compose.ComposeToolkit
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
+import com.drdisagree.glasslayer.xposed.glass.GlassMode
 import com.drdisagree.glasslayer.xposed.hook.Guard
 import com.drdisagree.glasslayer.xposed.hook.HookEnv
 import com.drdisagree.glasslayer.xposed.hook.call
@@ -134,7 +135,8 @@ object MediaGlass {
     }
 
     private fun mediaContentAlpha(hasArt: Boolean): Float =
-        if (hasArt) 1f - (1f - GlassConfig.mediaTint) * ART_TRANSPARENCY_RATIO else GlassConfig.mediaTint
+        if (GlassMode.rimOnly) 1f
+        else if (hasArt) 1f - (1f - GlassConfig.mediaTint) * ART_TRANSPARENCY_RATIO else GlassConfig.mediaTint
 
     private fun refreshLegacyMedia() {
         mainHandler.post { mediaPanels.toList().forEach { applyLegacyMediaGlass(it) } }
