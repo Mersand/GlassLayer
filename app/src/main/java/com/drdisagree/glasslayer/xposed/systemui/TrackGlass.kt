@@ -3,6 +3,7 @@ package com.drdisagree.glasslayer.xposed.systemui
 import com.drdisagree.glasslayer.xposed.compose.ComposeModifiers
 import com.drdisagree.glasslayer.xposed.compose.ComposeToolkit
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
+import com.drdisagree.glasslayer.xposed.glass.GlassRim
 import com.drdisagree.glasslayer.xposed.hook.call
 import com.drdisagree.glasslayer.xposed.hook.field
 import java.lang.reflect.Method
@@ -74,6 +75,24 @@ internal class TrackGlass(
             )
         }
         val surface = GlassConfig.surface(surfaceKey)
+        // 按滑轨真实分段决定哪些边需要描边：
+        //   START  → 只画左边 + 上下（若上下有圆角）
+        //   MIDDLE → 只画上下（左右是接缝）
+        //   END    → 只画右边 + 上下
+        // 若不区分，每段都会画出完整圆角矩形，接缝处就出现横贯滑块的亮线。
+        val edges = if (vertical) {
+            when (key) {
+                START_SEGMENT -> GlassRim.EDGE_TOP or GlassRim.EDGE_LEFT or GlassRim.EDGE_RIGHT
+                END_SEGMENT -> GlassRim.EDGE_BOTTOM or GlassRim.EDGE_LEFT or GlassRim.EDGE_RIGHT
+                else -> GlassRim.EDGE_LEFT or GlassRim.EDGE_RIGHT
+            }
+        } else {
+            when (key) {
+                START_SEGMENT -> GlassRim.EDGE_TOP or GlassRim.EDGE_BOTTOM or GlassRim.EDGE_LEFT
+                END_SEGMENT -> GlassRim.EDGE_TOP or GlassRim.EDGE_BOTTOM or GlassRim.EDGE_RIGHT
+                else -> GlassRim.EDGE_TOP or GlassRim.EDGE_BOTTOM
+            }
+        }
         ComposeLiquidGlass.drawSegment(
             drawScope,
             key,
@@ -84,7 +103,8 @@ internal class TrackGlass(
             radii,
             surface.blurRadiusPx,
             dim(drawScope),
-            surface.style
+            surface.style,
+            edges = edges
         )
     }
 

@@ -224,8 +224,7 @@ object ButtonGlass {
             rimRect.set(0f, 0f, width, height)
             rimRadii.fill(radius)
             val strength = if (live) Color.alpha(tintedFill) / OPAQUE.toFloat() else 1f
-            // 描边明暗跟随按钮实际填充色：浅色填充上用深色描边才看得见
-            GlassRim.draw(canvas, rimRect, rimRadii, density, strength, sheen = false, darkOnLight = GlassTheme.darkOnLight(tintedFill))
+            GlassRim.draw(canvas, rimRect, rimRadii, density, strength, sheen = false)
             if (press > 0f) {
                 val path = outline?.let { ComposeToolkit.outlinePath(it) } ?: fallbackPath.apply {
                     rewind()

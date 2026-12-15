@@ -7,6 +7,7 @@ import com.drdisagree.glasslayer.data.source.PrefKeys
 import com.drdisagree.glasslayer.xposed.compose.ComposeModifiers
 import com.drdisagree.glasslayer.xposed.compose.ComposeToolkit
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
+import com.drdisagree.glasslayer.xposed.glass.GlassRim
 import com.drdisagree.glasslayer.xposed.hook.Guard
 import com.drdisagree.glasslayer.xposed.hook.HookEnv
 import com.drdisagree.glasslayer.xposed.hook.call
@@ -30,6 +31,8 @@ object BrightnessGlass {
     private const val BRIGHTNESS_VIEW_MODEL_SUFFIX = "BrightnessSliderViewModel"
     private const val BRIGHTNESS_DIMENSIONS_SUFFIX = "BrightnessSliderDimensions"
     private const val CONTAINER_COLORS_SUFFIX = "brightness.ui.compose.ContainerColors"
+    /** 判断分段是否贴到滑轨两端的容差（px） */
+    private const val EDGE_SLOP = 0.5f
     private val SLIDER_COLOR_FIELDS = listOf(
         "thumbColor",
         "activeTrackColor",
@@ -230,6 +233,17 @@ object BrightnessGlass {
         }
 
         Guard.run("BrightnessGlass.slider_glass", Unit) {
+            // 亮度条是横向滑轨，同样会分成多段绘制。
+            // 中间段只画上下边，两端才画端头，否则接缝处会出现横贯的亮线。
+            val total = ComposeToolkit.drawSize(drawScope)
+            val extent = if (total != null) Float.fromBits((total ushr 32).toInt()) else 0f
+            val segStart = Float.fromBits((offset ushr 32).toInt())
+            val segLength = Float.fromBits((size ushr 32).toInt())
+            val atStart = segStart <= EDGE_SLOP
+            val atEnd = extent > 0f && segStart + segLength >= extent - EDGE_SLOP
+            val edges = GlassRim.EDGE_TOP or GlassRim.EDGE_BOTTOM or
+                    (if (atStart) GlassRim.EDGE_LEFT else 0) or
+                    (if (atEnd) GlassRim.EDGE_RIGHT else 0)
             ComposeLiquidGlass.drawSegment(
                 drawScope,
                 sliderGlassSegment++,
@@ -240,7 +254,8 @@ object BrightnessGlass {
                 radii,
                 GlassConfig.surface(PrefKeys.BRIGHTNESS).blurRadiusPx,
                 Color.TRANSPARENT,
-                GlassConfig.surface(PrefKeys.BRIGHTNESS).style
+                GlassConfig.surface(PrefKeys.BRIGHTNESS).style,
+                edges = edges
             )
         }
     }

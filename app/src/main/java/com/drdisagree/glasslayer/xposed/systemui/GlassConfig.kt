@@ -8,6 +8,7 @@ import com.drdisagree.glasslayer.domain.model.BatterySaverBackground
 import com.drdisagree.glasslayer.domain.model.ThermalAction
 import com.drdisagree.glasslayer.xposed.glass.ComposeLiquidGlass
 import com.drdisagree.glasslayer.xposed.glass.GlassMode
+import com.drdisagree.glasslayer.xposed.glass.GlassTheme
 import com.drdisagree.glasslayer.xposed.glass.LiquidGlassStyle
 import com.drdisagree.glasslayer.xposed.prefs.ModulePrefs
 
@@ -433,6 +434,15 @@ object GlassConfig {
     private fun density(): Float = Resources.getSystem().displayMetrics.density
 
     private fun percent(key: String, default: Float): Float = ModulePrefs.float(key, default) / 100f
-    /** rimOnly 下不绘制玻璃，染色应保持原生 1.0，避免把原生背景改透明后没有玻璃衬托 */
-    private fun tintPercent(key: String, default: Float): Float = if (rimOnly) 1f else percent(key, default)
+    /**
+     * 表面染色强度。
+     *
+     * rimOnly 下不绘制玻璃，染色应保持原生 1.0，避免把原生背景改透明后没有玻璃衬托。
+     *
+     * 但浅色模式是例外：系统浅色主题的卡片底接近纯白且几乎不透明，
+     * 白色 rim 完全看不出。此时按 [GlassTheme.lightModeAlpha] 压低不透明度，
+     * 让白色高光自然浮现（主人明确要求走"背景更透明"路线，而不是换深色描边）。
+     */
+    private fun tintPercent(key: String, default: Float): Float =
+        if (rimOnly) GlassTheme.lightModeAlpha() else percent(key, default)
 }

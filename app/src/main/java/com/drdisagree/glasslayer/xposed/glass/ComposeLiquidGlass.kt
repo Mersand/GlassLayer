@@ -199,9 +199,10 @@ object ComposeLiquidGlass : BackdropClient {
         blurRadius: Float,
         tint: Int,
         style: LiquidGlassStyle,
-        alpha: Float = 1f
+        alpha: Float = 1f,
+        edges: Int = GlassRim.EDGE_AUTO
     ): Boolean {
-        if (GlassMode.rimOnly) return drawSegmentRim(drawScope, left, top, width, height, radii, style, alpha)
+        if (GlassMode.rimOnly) return drawSegmentRim(drawScope, left, top, width, height, radii, style, alpha, edges)
         return render(drawScope, key, blurRadius, tint, style, alpha, fine = true) { _, _, path ->
             if (width <= 0f || height <= 0f) return@render null
             path.addRoundRect(0f, 0f, width, height, radii, Path.Direction.CW)
@@ -230,15 +231,9 @@ object ComposeLiquidGlass : BackdropClient {
         if (GlassMode.rimOnly) {
             val density = view.resources.displayMetrics.density
             val bounds = RectF(left, top, left + width, top + height)
-            // 背景色优先取 view 自身的半透明底（通知卡片/磁贴都是这种），否则回落系统主题
-            val backdrop = view.background?.let { bg ->
-                (bg as? android.graphics.drawable.ColorDrawable)?.color
-                    ?: (bg as? android.graphics.drawable.GradientDrawable)?.color?.defaultColor
-            } ?: 0
             GlassRim.draw(
                 canvas, bounds, radii, density, alpha,
-                sheen = false, rim = style.rim, reflection = 0f,
-                darkOnLight = GlassTheme.darkOnLight(backdrop)
+                sheen = false, rim = style.rim, reflection = 0f
             )
             return true
         }
@@ -469,8 +464,7 @@ object ComposeLiquidGlass : BackdropClient {
         val bounds = RectF(0f, 0f, width, height)
         GlassRim.draw(
             canvas, bounds, radii, density, alpha,
-            sheen = false, rim = style.rim, reflection = 0f,
-            darkOnLight = ownerRimDark(drawScope)
+            sheen = false, rim = style.rim, reflection = 0f
         )
         return true
     }
@@ -484,7 +478,8 @@ object ComposeLiquidGlass : BackdropClient {
         height: Float,
         radii: FloatArray?,
         style: LiquidGlassStyle,
-        alpha: Float
+        alpha: Float,
+        edges: Int = GlassRim.EDGE_AUTO
     ): Boolean {
         val packedSize = ComposeToolkit.drawSize(drawScope) ?: return false
         val w = if (width < 0f) Float.fromBits((packedSize ushr 32).toInt()) else width
@@ -494,34 +489,13 @@ object ComposeLiquidGlass : BackdropClient {
         val density = drawScope.call("getDensity") as? Float ?: 1f
         val rr = radii ?: FloatArray(8) { minOf(w, h) / 2f }
         val bounds = RectF(left, top, left + w, top + h)
-        GlassRim.draw(
-            canvas, bounds, rr, density, alpha,
-            sheen = false, rim = style.rim, reflection = 0f,
-            darkOnLight = ownerRimDark(drawScope)
+        GlassRim.drawSegment(
+            canvas, bounds.let { android.graphics.Rect(
+                it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()
+            ) }, rr, density, alpha,
+            rim = style.rim, reflection = 0f, edges = edges
         )
         return true
-    }
-
-    /**
-     * Compose 表面的 rim 明暗判定：Compose 元素没有 View 背景可读，
-     * 直接回落到系统深浅色主题（磁贴内部还会再走 ButtonGlass 的精确判定）。
-     */
-    private fun ownerRimDark(drawScope: Any): Boolean {
-        val theme = ComposeToolkit.ownerView(drawScope)?.context?.theme ?: return GlassTheme.darkOnLight()
-        return !isNightTheme(theme)
-    }
-
-    private fun isNightTheme(theme: android.content.res.Resources.Theme): Boolean = try {
-        val a = theme.obtainStyledAttributes(intArrayOf(android.R.attr.isLightTheme))
-        val light = try {
-            a.getBoolean(0, false)
-        } finally {
-            a.recycle()
-        }
-        // isLightTheme=true → 浅色，rim 用深色
-        !light
-    } catch (_: Throwable) {
-        !GlassTheme.isNight()
     }
 
     private fun packOffset(x: Float, y: Float): Long =

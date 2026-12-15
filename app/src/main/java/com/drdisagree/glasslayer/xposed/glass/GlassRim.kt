@@ -1,5 +1,6 @@
 package com.drdisagree.glasslayer.xposed.glass
 
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -12,50 +13,52 @@ import android.graphics.Shader
 /**
  * 边缘高光（rim）绘制。
  *
- * 参数参考 Evolution X (A17) 的 GlassRim / GlassRimNode：
- *  - 发丝宽度 0.8dp
- *  - 五档渐变 stops [0, 0.3, 0.5, 0.7, 1.0]
- *  - 高光分布 glow_tl=0.10 / glow_br=0.06
- *  - 外发光半径 6dp
+ * 参数参考 Evolution X (A17) 的 `LiquidGlass.drawRim` / `GlassRim`：
+ *  - 发丝宽度 0.8dp（`edge_dark_width`）
+ *  - 五档对角渐变 stops `[0, 0.3, 0.5, 0.7, 1.0]`
+ *  - 高光分布 glow_tl=0.10 / glow_tl_mid=0 / glow_mid=0 / glow_br_mid=0 / glow_br=0.06
+ *  - 内发光半径 `glow_radius` 6dp
  *
- * 关键实现约束（实机反馈修正）：
- *  1. 光晕是**内发光**：所有层都画在 bounds 内部，外沿贴边界、向内延伸。
- *     画到外部会被父容器 clip 掉（只剩内部那半），而单层等宽高 alpha 的带
- *     会呈现硬边"内环"观感。所以用多层递减 alpha 叠加来模拟 EvoX 的
- *     BlurMaskFilter(INNER) 柔化效果。
- *  2. 描边不超出元素 bounds，避免破坏相邻元素的视觉边界。
- *  3. 浅色模式下白色描边不可见，须切到深色描边。判定由 [GlassTheme] 统一维护，
- *     每 500ms 采样一次系统深色/浅色配置，切换主题后自动跟随。
+ * ## 与 EvoX 对齐的关键：BlurMaskFilter(INNER)
+ *
+ * EvoX 的做法是把圆角矩形描边画进一张 ALPHA_8 位图，绘制时给 Paint 挂
+ * `BlurMaskFilter(glowRadius, Blur.INNER)`，得到**连续高斯衰减**的内发光。
+ *
+ * 上一版用「多层等宽 stroke 叠加」模拟，无论加多少层都会留下阶梯，
+ * 实机表现就是主人看到的"内部还有一圈环"。这一版直接改用同一个 API：
+ *
+ *  1. 画一圈 stroke，外沿贴 bounds 边界，宽度 = 内发光半径
+ *  2. 挂 `BlurMaskFilter(radius, INNER)` → 只有方向内的高斯衰减
+ *  3. 再叠一条 0.8dp 发丝，压在最外侧
+ *
+ * 这样既没有阶梯，也和 EvoX 的观感一致。
+ *
+ * ## 浅色模式
+ *
+ * 主人明确：浅色下不要换深色描边，而是**让背景更透明**，白色高光自然就出来了。
+ * 所以这里只负责"画白色高光"，透明化交给 [GlassTheme] + 各 surface 的 tint 决策。
+ * 若调用方确实需要深色描边（例如纯白不透明卡片，无法透明化），
+ * 仍可通过 `darkOnLight = true` 显式指定。
  */
 internal object GlassRim {
 
     /** 发丝宽度（dp）：EvoX 的 edge_dark_width */
     private const val HAIR_DP = 0.8f
+
     /** 内发光半径（dp）：EvoX 的 glow_radius */
     private const val GLOW_RADIUS_DP = 6f
-    /** 内发光总强度 */
-    private const val GLOW_ALPHA = 0.34f
 
-    /**
-     * 内发光的层参数：
-     *  - widths 为每层 stroke 宽度相对 glowRadius 的比例（外沿都贴边界，向内延伸）
-     *  - alphas 为该层强度系数
-     *
-     * 叠加后形成"贴边最亮、向内逐层渐隐"的柔和光晕，
-     * 等价 EvoX 用 BlurMaskFilter(Blur.INNER) 做出的观感。
-     * 单层等宽高 alpha 的带会呈现硬边"内环"，必须靠多层递减来柔化。
-     */
-    private val GLOW_LAYER_WIDTHS = floatArrayOf(0.28f, 0.52f, 0.78f, 1f)
-    private val GLOW_LAYER_ALPHAS = floatArrayOf(0.62f, 0.34f, 0.20f, 0.11f)
+    /** 内发光峰值强度（贴边处），参考 EvoX glow_tl=0.10 但更亮一些以保证可见 */
+    private const val GLOW_PEAK = 0.34f
 
-    /** 五档渐变的高光强度：左上角最亮，右下角收尾 */
+    /** 五档对角渐变（左上最亮，右下收尾） */
     private const val GLOW_TL = 0.55f
     private const val GLOW_TL_MID = 0.28f
     private const val GLOW_MID = 0.10f
     private const val GLOW_BR_MID = 0.04f
     private const val GLOW_BR = 0.12f
 
-    /** 暗色描边强度（浅色模式用） */
+    /** 深色描边强度（仅显式要求 darkOnLight 时使用） */
     private const val DARK_TL = 0.42f
     private const val DARK_TL_MID = 0.20f
     private const val DARK_MID = 0.06f
@@ -65,8 +68,17 @@ internal object GlassRim {
     private const val SHEEN_ALPHA = 0.10f
     private const val SHEEN_SPAN = 0.55f
     private const val SHEEN_MAX_DP = 32f
-    private const val SEAM_ALPHA = 0.06f
+    private const val SEAM_ALPHA = 0.0f
     private const val SEAM_RADIUS_DP = 8f
+
+    /**
+     * 分段的切边检测阈值（dp）。
+     *
+     * 滑轨会被拆成 START / MIDDLE / END 三段分别绘制。若每段都画完整的圆角矩形描边，
+     * 接缝处就会出现横贯滑块的亮线（实机看到的音量条"很怪"就是这个）。
+     * 所以圆角小于该阈值的边视为"切边"，跳过不画。
+     */
+    private const val OPEN_EDGE_RADIUS_DP = 1.5f
 
     private val STOP_POSITIONS = floatArrayOf(0f, 0.3f, 0.5f, 0.7f, 1f)
 
@@ -78,8 +90,8 @@ internal object GlassRim {
     private val rect = RectF()
 
     /**
-     * @param darkOnLight 背景偏亮时为 true，描边改用深色，否则用白色。
-     *                   默认 null = 跟随系统深浅色主题（[GlassTheme]）。
+     * @param darkOnLight 显式指定深色描边（默认 null = 一律白色高光）。
+     *                   浅色模式请优先走"背景透明化"路线，而不是换深色描边。
      */
     fun draw(
         canvas: Canvas,
@@ -108,12 +120,17 @@ internal object GlassRim {
         darkOnLight: Boolean? = null
     ) {
         if (bounds.isEmpty || alpha <= 0f) return
-        val dark = darkOnLight ?: GlassTheme.darkOnLight()
+        val dark = darkOnLight ?: false
         if (sheen && reflection > 0f) drawSheen(canvas, bounds, radii, density, alpha, reflection, dark)
         if (rim <= 0f) return
-        drawRim(canvas, bounds, radii, density, alpha * rim, openTop = false, openBottom = false, dark)
+        drawRim(canvas, bounds, radii, density, alpha * rim, edgeFlags(radii, density, null), dark)
     }
 
+    /**
+     * 分段绘制（滑轨 / 分隔的圆角面）。
+     *
+     * @param edges 哪些边是"切边"（不画）。null = 按 radii 自动判断。
+     */
     fun drawSegment(
         canvas: Canvas,
         bounds: Rect,
@@ -122,17 +139,31 @@ internal object GlassRim {
         alpha: Float,
         rim: Float = 1f,
         reflection: Float = 1f,
-        darkOnLight: Boolean? = null
+        darkOnLight: Boolean? = null,
+        edges: Int = EDGE_AUTO
     ) {
         if (bounds.isEmpty || alpha <= 0f) return
-        val seam = SEAM_RADIUS_DP * density
-        val openTop = maxOf(radii[0], radii[2]) <= seam
-        val openBottom = maxOf(radii[4], radii[6]) <= seam
         rect.set(bounds)
-        val dark = darkOnLight ?: GlassTheme.darkOnLight()
-        if (!openTop && reflection > 0f) drawSheen(canvas, rect, radii, density, alpha, reflection, dark)
+        val dark = darkOnLight ?: false
+        val flags = if (edges == EDGE_AUTO) edgeFlags(radii, density, null) else edges
+        // sheen 只在"有完整顶边"的表面绘制，分段顶部不能用
+        if (flags and EDGE_TOP != 0 && reflection > 0f) {
+            drawSheen(canvas, rect, radii, density, alpha, reflection, dark)
+        }
         if (rim <= 0f) return
-        drawRim(canvas, rect, radii, density, alpha * rim, openTop, openBottom, dark)
+        drawRim(canvas, rect, radii, density, alpha * rim, flags, dark)
+    }
+
+    private fun edgeFlags(radii: FloatArray, density: Float, forced: Int?): Int {
+        forced?.let { return it }
+        val threshold = OPEN_EDGE_RADIUS_DP * density
+        var flags = 0
+        // radii 顺序：TL, TL, TR, TR, BR, BR, BL, BL
+        if (maxOf(radii[0], radii[2]) > threshold) flags = flags or EDGE_TOP
+        if (maxOf(radii[6], radii[4]) > threshold) flags = flags or EDGE_BOTTOM
+        if (maxOf(radii[0], radii[6]) > threshold) flags = flags or EDGE_LEFT
+        if (maxOf(radii[2], radii[4]) > threshold) flags = flags or EDGE_RIGHT
+        return flags
     }
 
     private fun drawSheen(
@@ -159,12 +190,10 @@ internal object GlassRim {
     }
 
     /**
-     * 描边 + 内发光：
-     *  - 内发光（多层递减 alpha，贴边最亮、向内渐隐）
-     *  - 发丝主体（0.8dp，压在边界上）
+     * 画内发光 + 发丝。
      *
-     * 所有层都画在 bounds 内部：画到外面会被父容器 clip，效果反而只剩内部那半，
-     * 而单层等宽高 alpha 的带就是"内环"的元凶，必须多层叠加柔化。
+     * @param edges 需要绘制的边（见 EDGE_* 常量）。分段的切边会被跳过，
+     *              避免接缝处出现横线。
      */
     private fun drawRim(
         canvas: Canvas,
@@ -172,60 +201,65 @@ internal object GlassRim {
         radii: FloatArray,
         density: Float,
         alpha: Float,
-        openTop: Boolean,
-        openBottom: Boolean,
+        edges: Int,
         darkOnLight: Boolean
     ) {
+        if (edges == 0) return
         val hair = HAIR_DP * density
         val glowRadius = GLOW_RADIUS_DP * density
 
-        // 1) 内发光：多层递减，外沿贴边界、向内延伸，形成柔和光晕
-        GLOW_LAYER_WIDTHS.forEachIndexed { index, scale ->
-            drawInnerGlow(
-                canvas = canvas,
-                bounds = bounds,
-                radii = radii,
-                strokeWidth = glowRadius * scale,
-                alphaScale = alpha * GLOW_ALPHA * GLOW_LAYER_ALPHAS[index],
-                openTop = openTop,
-                openBottom = openBottom,
-                darkOnLight = darkOnLight
-            )
-        }
-
-        // 2) 发丝主体：0.8dp，压在内侧边界上（中心线内缩半个线宽）
-        drawStroke(
+        // 构造"只保留可见边"的描边路径：按边拆成 4 条独立线段 + 4 个圆角弧。
+        // 直接画整圈再靠裁剪是行不通的（圆角本身无法区分是哪条边）。
+        drawEdges(
             canvas = canvas,
             bounds = bounds,
             radii = radii,
+            edges = edges,
+            strokeWidth = glowRadius,
+            alpha = alpha * GLOW_PEAK,
+            blur = glowRadius,
+            darkOnLight = darkOnLight
+        )
+
+        drawEdges(
+            canvas = canvas,
+            bounds = bounds,
+            radii = radii,
+            edges = edges,
             strokeWidth = hair,
-            outwardOffset = 0f,
-            alphaScale = alpha,
-            openTop = openTop,
-            openBottom = openBottom,
-            paint = strokePaint,
+            alpha = alpha,
+            blur = 0f,
             darkOnLight = darkOnLight
         )
     }
 
     /**
-     * 绘制一圈"贴在边界内侧"的柔光。
+     * 绘制指定边的描边（可选内发光模糊）。
      *
-     * 关键点：stroke 的外沿必须正好落在 bounds 边缘，整条线向内延伸。
-     * 若用居中 stroke，外半部分跑到 bounds 外面，父容器一 clip 就只剩内半，
-     * 于是形成一圈位置错位的亮带 —— 这正是实机看到的"内部多了一圈环"。
+     * 发光通过 `BlurMaskFilter(radius, Blur.INNER)` 实现：
+     * 高斯衰减只朝元素内部扩散，外侧保持锐利边界 —— 与 EvoX 一致，
+     * 且不会像多层 stroke 那样留下阶梯状"内环"。
+     *
+     * ## 圆角只画在"真拐角"
+     *
+     * 滑轨分段时每段拿到的 radii 都是整条轨道的圆角（半高），
+     * 但中间段的左右两侧是**接缝**，那里不该出现圆弧。
+     * 所以圆角是否绘制由「相邻两条边是否都可见」决定：
+     * 只要有一条邻边是接缝，该角就按直角处理（半径 0），
+     * 边线也顺势延伸到底。
      */
-    private fun drawInnerGlow(
+    private fun drawEdges(
         canvas: Canvas,
         bounds: RectF,
         radii: FloatArray,
+        edges: Int,
         strokeWidth: Float,
-        alphaScale: Float,
-        openTop: Boolean,
-        openBottom: Boolean,
+        alpha: Float,
+        blur: Float,
         darkOnLight: Boolean
     ) {
-        if (alphaScale <= 0f || strokeWidth <= 0f) return
+        if (alpha <= 0f || strokeWidth <= 0f) return
+        // 描边外沿贴 bounds 边界：中心线内缩半个线宽
         val inset = strokeWidth / 2f
         val left = bounds.left + inset
         val top = bounds.top + inset
@@ -233,72 +267,68 @@ internal object GlassRim {
         val bottom = bounds.bottom - inset
         if (right - left <= 0f || bottom - top <= 0f) return
 
-        rect.set(left, top, right, bottom)
-        val insetRadii = FloatArray(radii.size) { (radii[it] - inset).coerceAtLeast(0f) }
-        glowPath.rewind()
-        glowPath.addRoundRect(rect, insetRadii, Path.Direction.CW)
+        val hasTop = edges and EDGE_TOP != 0
+        val hasBottom = edges and EDGE_BOTTOM != 0
+        val hasLeft = edges and EDGE_LEFT != 0
+        val hasRight = edges and EDGE_RIGHT != 0
 
-        // 裁剪到元素内部，避免发光越过边界影响邻居（视觉上本就该只在内侧）
-        val count = canvas.save()
-        try {
-            path.rewind()
-            path.addRoundRect(bounds, radii, Path.Direction.CW)
-            canvas.clipPath(path)
-            glowPaint.strokeWidth = strokeWidth
-            glowPaint.shader = rimGradient(bounds, alphaScale, openTop, openBottom, darkOnLight)
-            canvas.drawPath(glowPath, glowPaint)
-        } catch (_: Throwable) {
-        } finally {
-            canvas.restoreToCount(count)
+        // 只有相邻两边都可见，拐角才是真圆角
+        fun corner(radius: Float, horizontal: Boolean, vertical: Boolean): Float =
+            if (horizontal && vertical) (radius - inset).coerceAtLeast(0f) else 0f
+
+        val tl = corner(radii[0], hasTop, hasLeft)
+        val tr = corner(radii[2], hasTop, hasRight)
+        val br = corner(radii[4], hasBottom, hasRight)
+        val bl = corner(radii[6], hasBottom, hasLeft)
+
+        glowPath.rewind()
+        // 上边：从左上角终点到右上角起点
+        if (hasTop) {
+            if (tl > 0f) glowPath.addArc(left, top, left + tl * 2f, top + tl * 2f, 180f, 90f)
+            glowPath.moveTo(left + tl, top)
+            glowPath.lineTo(right - tr, top)
+            if (tr > 0f) glowPath.addArc(right - tr * 2f, top, right, top + tr * 2f, 270f, 90f)
         }
-    }
+        // 下边
+        if (hasBottom) {
+            if (br > 0f) glowPath.addArc(right - br * 2f, bottom - br * 2f, right, bottom, 0f, 90f)
+            glowPath.moveTo(left + bl, bottom)
+            glowPath.lineTo(right - br, bottom)
+            if (bl > 0f) glowPath.addArc(left, bottom - bl * 2f, left + bl * 2f, bottom, 90f, 90f)
+        }
+        // 左边（圆角区段已由上面处理）
+        if (hasLeft) {
+            glowPath.moveTo(left, top + tl)
+            glowPath.lineTo(left, bottom - bl)
+        }
+        // 右边
+        if (hasRight) {
+            glowPath.moveTo(right, top + tr)
+            glowPath.lineTo(right, bottom - br)
+        }
 
-    /**
-     * @param outwardOffset 正数向外扩、负数向内缩（相对 bounds 边界）
-     */
-    private fun drawStroke(
-        canvas: Canvas,
-        bounds: RectF,
-        radii: FloatArray,
-        strokeWidth: Float,
-        outwardOffset: Float,
-        alphaScale: Float,
-        openTop: Boolean,
-        openBottom: Boolean,
-        paint: Paint,
-        darkOnLight: Boolean
-    ) {
-        if (alphaScale <= 0f || strokeWidth <= 0f) return
-        // stroke 中心线相对 bounds 的位移：负值 = 向内缩
-        val centerlineInset = strokeWidth / 2f - outwardOffset
-        val left = bounds.left + centerlineInset
-        val top = bounds.top + centerlineInset
-        val right = bounds.right - centerlineInset
-        val bottom = bounds.bottom - centerlineInset
-        if (right - left <= 0f || bottom - top <= 0f) return
-
-        rect.set(left, top, right, bottom)
-        val shrink = if (centerlineInset > 0f) centerlineInset else 0f
-        val insetRadii = FloatArray(radii.size) { (radii[it] - shrink).coerceAtLeast(0f) }
-        glowPath.rewind()
-        glowPath.addRoundRect(rect, insetRadii, Path.Direction.CW)
-
+        val paint = if (blur > 0f) glowPaint else strokePaint
         paint.strokeWidth = strokeWidth
-        paint.shader = rimGradient(bounds, alphaScale, openTop, openBottom, darkOnLight)
+        paint.shader = rimGradient(bounds, alpha, edges, darkOnLight)
+        // BlurMaskFilter 必须每次重建：Paint 是复用的，而 blur 半径随元素尺寸/密度变化，
+        // 缓存会拿到过期的 filter（且下面会把它清空）。
+        paint.maskFilter = if (blur > 0f) BlurMaskFilter(blur, BlurMaskFilter.Blur.INNER) else null
         canvas.drawPath(glowPath, paint)
+        paint.maskFilter = null
     }
 
     /**
      * 五档对角渐变（左上 -> 右下）。
-     * openTop / openBottom 用于分段（track / slider 这类被切开的面），端头降到 SEAM_ALPHA。
+     * 被隐藏的边（切边）对应端头降到 [SEAM_ALPHA]。
      */
     private fun rimGradient(
         bounds: RectF,
         alpha: Float,
-        openTop: Boolean,
-        openBottom: Boolean,
+        edges: Int,
         darkOnLight: Boolean
     ): LinearGradient {
+        val openTop = edges and EDGE_TOP == 0
+        val openBottom = edges and EDGE_BOTTOM == 0
         val tl = if (openTop) SEAM_ALPHA else if (darkOnLight) DARK_TL else GLOW_TL
         val tlMid = if (openTop) SEAM_ALPHA else if (darkOnLight) DARK_TL_MID else GLOW_TL_MID
         val mid = if (darkOnLight) DARK_MID else GLOW_MID
@@ -323,9 +353,22 @@ internal object GlassRim {
         )
     }
 
-    /** 亮背景用深色描边，暗背景用白色描边 */
+    /** 白色高光（默认）/ 深色描边（显式要求时） */
     private fun paintColor(alpha: Float, darkOnLight: Boolean): Int {
         val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
         return if (darkOnLight) Color.argb(a, 0, 0, 0) else Color.argb(a, 255, 255, 255)
     }
+
+    /** 上边（含左上 / 右上圆角） */
+    const val EDGE_TOP = 1
+    /** 下边（含左下 / 右下圆角） */
+    const val EDGE_BOTTOM = 2
+    /** 左边 */
+    const val EDGE_LEFT = 4
+    /** 右边 */
+    const val EDGE_RIGHT = 8
+    /** 四边全画 */
+    const val EDGE_ALL = EDGE_TOP or EDGE_BOTTOM or EDGE_LEFT or EDGE_RIGHT
+    /** 按 radii 自动判断哪些边是切边 */
+    const val EDGE_AUTO = -1
 }

@@ -4,18 +4,19 @@ import android.content.res.Configuration
 import android.content.res.Resources
 
 /**
- * 全局明暗主题判定，决定 rim 用白色还是深色描边。
+ * 全局明暗主题判定。
  *
- * 实机反馈：浅色模式下白色描边完全看不见。因为 SystemUI 的卡片底色会跟随
- * 系统深浅色切换，而 rim 若固定白色，在亮背景上就没有对比度。
+ * ## 设计原则（按主人要求修正）
  *
- * 判定策略（按可靠性排序）：
- *  1. 系统 uiMode 是否 night（最稳，所有 ROM 都支持）。
- *     night = 暗色背景 → 用白色描边。
- *  2. 若调用方明确传入背景色（如按钮填充色），用亮度判定覆盖上面的结论，
- *     因为局部元素可能和全局主题相反（暗色主题下的浅色按钮等）。
+ * 浅色模式下高光不可见时，**不要**把描边刷黑 —— 而是让背景更透明，
+ * 白色高光自然就浮出来了。所以：
  *
- * 这里做 500ms 采样缓存，避免每帧都读 Resources（Configuration 读取有锁开销）。
+ *  - rim 永远画白色高光（[darkOnLight] 恒为 false，不参与颜色决策）
+ *  - 提供 [lightModeAlpha] 给各 surface，用它在浅色模式下额外压低底色不透明度
+ *
+ * 这样既保留了玻璃"高光"的语义，也不会出现浅色下一圈黑框的怪异观感。
+ *
+ * 采样 500ms 缓存，避免每帧读 Resources（Configuration 读取有锁开销）。
  */
 internal object GlassTheme {
 
@@ -23,13 +24,23 @@ internal object GlassTheme {
     private const val LUMA_LIGHT = 0.55f
     private const val MIN_OPAQUE_ALPHA = 40
 
+    /**
+     * 浅色模式下表面色的不透明度缩放系数。
+     *
+     * 系统浅色主题给的卡片底接近纯白且几乎不透明（alpha ≈ 0.9+），
+     * 白 rim 压上去等于没有对比度。压到 0.62 后：
+     *  - 白色高光有足够的明暗差可见
+     *  - 底下的系统窗口级模糊依然透得出来（不会变成实心白块）
+     */
+    private const val LIGHT_SURFACE_ALPHA = 0.62f
+
     @Volatile
-    private var cachedNight = false
+    private var cachedNight = true
 
     @Volatile
     private var cachedAt = 0L
 
-    /** 系统当前是否处于暗色模式（暗色 → 描边用白色） */
+    /** 系统当前是否处于暗色模式 */
     fun isNight(): Boolean {
         val now = System.currentTimeMillis()
         if (now - cachedAt < CACHE_MS) return cachedNight
@@ -44,19 +55,23 @@ internal object GlassTheme {
     }
 
     /**
+     * 浅色模式下背景的额外透明度系数（1.0 = 不额外处理）。
+     *
+     * 各 surface 在计算自身底色 alpha 时乘上它即可：
+     * 暗色模式恒为 1.0（完全保留原生观感），浅色模式压到 0.62。
+     */
+    fun lightModeAlpha(): Float = if (isNight()) 1f else LIGHT_SURFACE_ALPHA
+
+    /**
      * rim 是否需要深色描边。
      *
-     * @param background 元素自身背景色（可为半透明）。若足够不透明则以它为准，
-     *                   否则回落到系统主题。传 Color.TRANSPARENT / 0 表示"未知"。
+     * 恒为 false —— 浅色模式走"背景透明化"路线。
+     * 保留该函数是为了兼容旧调用点签名（有些地方会传 background）。
      */
-    fun darkOnLight(background: Int = 0): Boolean {
-        if (android.graphics.Color.alpha(background) >= MIN_OPAQUE_ALPHA) {
-            return isLight(background)
-        }
-        return !isNight()
-    }
+    @Suppress("UNUSED_PARAMETER", "FunctionOnlyReturningConstant")
+    fun darkOnLight(background: Int = 0): Boolean = false
 
-    /** 颜色是否偏亮（足以让白色描边失去对比度） */
+    /** 颜色是否偏亮（供个别需要局部判断的场景使用，不用于决定 rim 颜色） */
     fun isLight(color: Int): Boolean {
         if (android.graphics.Color.alpha(color) < MIN_OPAQUE_ALPHA) return false
         val luma = (0.299 * android.graphics.Color.red(color) +

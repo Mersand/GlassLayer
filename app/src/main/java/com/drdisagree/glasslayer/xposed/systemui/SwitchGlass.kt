@@ -295,17 +295,7 @@ object SwitchGlass {
         canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, plainPaint)
         rimRect.set(left, top, left + width, top + height)
         rimRadii.fill(radius)
-        // 开关轨道填充可能是亮色（如浅色模式下未开启的灰白），描边需跟随其亮度
-        GlassRim.draw(
-            canvas,
-            rimRect,
-            rimRadii,
-            density,
-            1f,
-            rim = surface.style.rim,
-            reflection = surface.style.reflection,
-            darkOnLight = GlassTheme.darkOnLight(scaled)
-        )
+        GlassRim.draw(canvas, rimRect, rimRadii, density, 1f, rim = surface.style.rim, reflection = surface.style.reflection)
     }
 
     private fun onGlass(root: View?): Boolean = ComposeLiquidGlass.rootHasGlass(root) { key ->

@@ -52,22 +52,10 @@ class ViewGlassDrawable(
                     alphaFraction * strength,
                     sheen,
                     current.style.rim,
-                    current.style.reflection,
-                    darkOnLight = hostRimDark(current)
+                    current.style.reflection
                 )
             }
         }
-    }
-
-    /**
-     * rim 明暗判定：优先用宿主 view 的背景填充色（最贴近 rim 所在处的实际底色），
-     * 取不到就回落到系统深浅色主题。透明背景交给 GlassTheme 自己回退。
-     */
-    private fun hostRimDark(current: ViewGlassParams): Boolean {
-        val own = shape?.color?.defaultColor ?: 0
-        if (android.graphics.Color.alpha(own) >= MIN_ALPHA) return GlassTheme.darkOnLight(own)
-        if (android.graphics.Color.alpha(current.dim) >= MIN_ALPHA) return GlassTheme.darkOnLight(current.dim)
-        return GlassTheme.darkOnLight()
     }
 
     private fun drawGlass(canvas: Canvas) {
